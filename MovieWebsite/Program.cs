@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using MovieWebsite.Data;
 
+using MovieWebsite.Data;
+using MovieWebsite.Services;
+
 namespace MovieWebsite
 {
     public class Program
@@ -13,10 +16,30 @@ namespace MovieWebsite
             builder.Services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+            // Register HttpClient and our TMDbService for dependency injection
+            builder.Services.AddHttpClient<TMDbService>();
+
             // Add services to the container.
             builder.Services.AddRazorPages();
 
             var app = builder.Build();
+
+            // This block will find and run our database seeder
+            using (var scope = app.Services.CreateScope())
+            {
+                var services = scope.ServiceProvider;
+                try
+                {
+                    var context = services.GetRequiredService<ApplicationDbContext>();
+                    var tmdbService = services.GetRequiredService<TMDbService>();
+                    await DbSeeder.SeedDatabaseAsync(context, tmdbService);
+                }
+                catch (Exception ex)
+                {
+                    var logger = services.GetRequiredService<ILogger<Program>>();
+                    logger.LogError(ex, "An error occurred seeding the DB.");
+                }
+            }
 
             // Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())
