@@ -1,7 +1,9 @@
-﻿// In Data/DbSeeder.cs
 using Microsoft.EntityFrameworkCore;
 using MovieWebsite.Models;
 using MovieWebsite.Services;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace MovieWebsite.Data
 {
@@ -9,19 +11,18 @@ namespace MovieWebsite.Data
     {
         public static async Task SeedDatabaseAsync(ApplicationDbContext context, TMDbService tmdbService)
         {
-            // Important: Check if movies already exist in the database.
-            // If they do, we don't need to do anything.
-            if (await context.Movies.AnyAsync())
+            
+
+            //Check the Genres table 
+            
+            if (await context.Genres.AnyAsync())
             {
-                return; // DB has been seeded
+                return; // DB has been seeded, do nothing.
             }
 
-            var tmdbMovies = await tmdbService.GetPopularMoviesAsync();
+            
 
-            var moviesToAdd = new List<Movie>();
-
-            // This is a pre-defined list of TMDb genres.
-            // In a real-world app, you might fetch this from the API as well.
+            // --- Step 1: Seed the Genres First ---
             var genres = new List<Genre>
             {
                 new Genre { GenreId = 28, Name = "Action" },
@@ -44,8 +45,16 @@ namespace MovieWebsite.Data
                 new Genre { GenreId = 10752, Name = "War" },
                 new Genre { GenreId = 37, Name = "Western" }
             };
-            await context.Genres.AddRangeAsync(genres);
 
+            await context.Genres.AddRangeAsync(genres);
+            await context.SaveChangesAsync(); // CHANGE 1: Save genres to the database immediately.
+
+            // CHANGE 2: Create a dictionary for quick lookups of the genres we just saved.
+            var genreDictionary = genres.ToDictionary(g => g.GenreId);
+
+            // --- Step 2: Seed the Movies and Their Relationships ---
+            var tmdbMovies = await tmdbService.GetPopularMoviesAsync();
+            var moviesToAdd = new List<Movie>();
 
             foreach (var tmdbMovie in tmdbMovies)
             {
@@ -58,14 +67,20 @@ namespace MovieWebsite.Data
                     PosterPath = $"https://image.tmdb.org/t/p/w500{tmdbMovie.PosterPath}",
                     Popularity = tmdbMovie.Popularity,
                     VoteAverage = tmdbMovie.VoteAverage,
-                    // We will add genres relationships below
+                    MovieGenres = new List<MovieGenre>() // Initialize the collection
                 };
-                moviesToAdd.Add(movie);
 
                 foreach (var genreId in tmdbMovie.GenreIds)
                 {
-                    movie.MovieGenres.Add(new MovieGenre { MovieId = movie.MovieId, GenreId = genreId });
+                    // CHANGE 3: Look up the genre from our dictionary.
+                    if (genreDictionary.TryGetValue(genreId, out var existingGenre))
+                    {
+                        // Create the relationship using the actual tracked Genre object.
+                        movie.MovieGenres.Add(new MovieGenre { Movie = movie, Genre = existingGenre });
+                    }
                 }
+                moviesToAdd.Add(movie);
+
             }
 
             await context.Movies.AddRangeAsync(moviesToAdd);
