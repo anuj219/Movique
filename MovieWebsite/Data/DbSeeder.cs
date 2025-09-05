@@ -1,89 +1,118 @@
+// In Data/DbSeeder.cs
+using CsvHelper;
 using Microsoft.EntityFrameworkCore;
 using MovieWebsite.Models;
-using MovieWebsite.Services;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
+using System.Globalization;
+using Newtonsoft.Json; // We'll use this to parse the genre string
 
 namespace MovieWebsite.Data
 {
     public static class DbSeeder
     {
-        public static async Task SeedDatabaseAsync(ApplicationDbContext context, TMDbService tmdbService)
+        // A simple class to help parse the JSON string in the 'genres' column
+        private class GenreJson
         {
-            
+            public int id { get; set; }
+            public string name { get; set; }
+        }
 
-            //Check the Genres table 
-            
-            if (await context.Genres.AnyAsync())
+        public static async Task SeedDatabaseAsync(ApplicationDbContext context)
+        {
+            // Check if movies already exist. If so, do nothing.
+            if (await context.Movies.AnyAsync())
             {
-                return; // DB has been seeded, do nothing.
+                return; // DB has been seeded
             }
 
-            
+            // --- 1. Seed Genres ---
+            // The genres are embedded in the movies CSV, so we'll collect them first
+            var genresInDb = new Dictionary<int, Genre>();
 
-            // --- Step 1: Seed the Genres First ---
-            var genres = new List<Genre>
+            // --- 2. Seed Movies from CSV ---
+            var moviesToSeed = new List<Movie>();
+            var movieGenresToSeed = new List<MovieGenre>();
+
+            // Define the path to the CSV file
+            var filePath = Path.Combine(AppContext.BaseDirectory, "Data", "SeedData", "tmdb_5000_movies.csv");
+
+            using (var reader = new StreamReader(filePath))
+            using (var csv = new CsvReader(reader, CultureInfo.InvariantCulture))
             {
-                new Genre { GenreId = 28, Name = "Action" },
-                new Genre { GenreId = 12, Name = "Adventure" },
-                new Genre { GenreId = 16, Name = "Animation" },
-                new Genre { GenreId = 35, Name = "Comedy" },
-                new Genre { GenreId = 80, Name = "Crime" },
-                new Genre { GenreId = 99, Name = "Documentary" },
-                new Genre { GenreId = 18, Name = "Drama" },
-                new Genre { GenreId = 10751, Name = "Family" },
-                new Genre { GenreId = 14, Name = "Fantasy" },
-                new Genre { GenreId = 36, Name = "History" },
-                new Genre { GenreId = 27, Name = "Horror" },
-                new Genre { GenreId = 10402, Name = "Music" },
-                new Genre { GenreId = 9648, Name = "Mystery" },
-                new Genre { GenreId = 10749, Name = "Romance" },
-                new Genre { GenreId = 878, Name = "Science Fiction" },
-                new Genre { GenreId = 10770, Name = "TV Movie" },
-                new Genre { GenreId = 53, Name = "Thriller" },
-                new Genre { GenreId = 10752, Name = "War" },
-                new Genre { GenreId = 37, Name = "Western" }
-            };
+                var records = csv.GetRecords<dynamic>();
 
-            await context.Genres.AddRangeAsync(genres);
-            await context.SaveChangesAsync(); // CHANGE 1: Save genres to the database immediately.
-
-            // CHANGE 2: Create a dictionary for quick lookups of the genres we just saved.
-            var genreDictionary = genres.ToDictionary(g => g.GenreId);
-
-            // --- Step 2: Seed the Movies and Their Relationships ---
-            var tmdbMovies = await tmdbService.GetPopularMoviesAsync();
-            var moviesToAdd = new List<Movie>();
-
-            foreach (var tmdbMovie in tmdbMovies)
-            {
-                var movie = new Movie
+                foreach (var record in records)
                 {
-                    MovieId = tmdbMovie.Id,
-                    Title = tmdbMovie.Title,
-                    Overview = tmdbMovie.Overview,
-                    ReleaseDate = DateTime.TryParse(tmdbMovie.ReleaseDate, out var date) ? date : DateTime.MinValue,
-                    PosterPath = $"https://image.tmdb.org/t/p/w500{tmdbMovie.PosterPath}",
-                    Popularity = tmdbMovie.Popularity,
-                    VoteAverage = tmdbMovie.VoteAverage,
-                    MovieGenres = new List<MovieGenre>() // Initialize the collection
-                };
+                    // --- START: Replace everything inside the foreach loop with this ---
 
-                foreach (var genreId in tmdbMovie.GenreIds)
-                {
-                    // CHANGE 3: Look up the genre from our dictionary.
-                    if (genreDictionary.TryGetValue(genreId, out var existingGenre))
+                    // --- Safe Parsing Section ---
+                    // TryParse will not crash if the string is empty or invalid. It will just result in 0.
+                    int.TryParse((string)record.id, out int movieId);
+                    double.TryParse((string)record.runtime, out double runtimeDouble);
+                    double.TryParse((string)record.popularity, out double popularity);
+                    double.TryParse((string)record.vote_average, out double voteAverage);
+                    DateTime.TryParse((string)record.release_date, out var releaseDate);
+
+                    // We check if the movie ID is valid. If not, we skip this row.
+                    if (movieId == 0)
                     {
-                        // Create the relationship using the actual tracked Genre object.
-                        movie.MovieGenres.Add(new MovieGenre { Movie = movie, Genre = existingGenre });
+                        continue; // Skip this row if it has no valid ID.
                     }
-                }
-                moviesToAdd.Add(movie);
 
+                    // --- Create the Movie Object ---
+                    var movie = new Movie
+                    {
+                        MovieId = movieId,
+                        Title = (string)record.title,
+                        Overview = (string)record.overview,
+                        ReleaseDate = releaseDate,
+                        Runtime = (int)runtimeDouble, // Safely cast the parsed double
+                        PosterPath = null,
+                        Popularity = popularity,
+                        VoteAverage = voteAverage
+                    };
+                    moviesToSeed.Add(movie);
+
+                    // --- Parse Genres (this part remains the same) ---
+                    var genreJsonString = (string)record.genres;
+                    if (!string.IsNullOrEmpty(genreJsonString))
+                    {
+                        try // Add a try-catch here for safety
+                        {
+                            var parsedGenres = JsonConvert.DeserializeObject<List<GenreJson>>(genreJsonString);
+                            foreach (var parsedGenre in parsedGenres)
+                            {
+                                if (!genresInDb.ContainsKey(parsedGenre.id))
+                                {
+                                    genresInDb.Add(parsedGenre.id, new Genre { GenreId = parsedGenre.id, Name = parsedGenre.name });
+                                }
+                                movieGenresToSeed.Add(new MovieGenre { MovieId = movie.MovieId, GenreId = parsedGenre.id });
+                            }
+                        }
+                        catch (JsonReaderException)
+                        {
+                            // Ignore rows with badly formatted genre JSON
+                        }
+                    };
+                    // --- END: Replacement block ---
+
+                    // The rest of the loop for parsing genres...
+                }
             }
 
-            await context.Movies.AddRangeAsync(moviesToAdd);
+            // --- 3. Save Everything to the Database ---
+            if (!await context.Genres.AnyAsync())
+            {
+                await context.Genres.AddRangeAsync(genresInDb.Values);
+            }
+            if (!await context.Movies.AnyAsync())
+            {
+                await context.Movies.AddRangeAsync(moviesToSeed);
+            }
+            if (!await context.MovieGenres.AnyAsync())
+            {
+                await context.MovieGenres.AddRangeAsync(movieGenresToSeed);
+            }
+
             await context.SaveChangesAsync();
         }
     }

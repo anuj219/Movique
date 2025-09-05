@@ -11,7 +11,7 @@ using MovieWebsite.Data;
 namespace MovieWebsite.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20250903133950_InitialCreate")]
+    [Migration("20250904180026_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />

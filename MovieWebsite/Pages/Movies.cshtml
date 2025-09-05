@@ -1,0 +1,31 @@
+﻿@page
+@model MovieWebsite.Pages.MoviesModel
+@{
+    ViewData["Title"] = "Movies";
+}
+
+<h1>Movie Catalog</h1>
+
+<p>
+    Showing @Model.Movies.Count movies from the database.
+</p>
+
+<table class="table table-striped table-hover">
+    <thead>
+        <tr>
+            <th>Title</th>
+            <th>Release Date</th>
+            <th>Average Vote</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var movie in Model.Movies)
+        {
+            <tr>
+                <td>@Html.DisplayFor(modelItem => movie.Title)</td>
+                <td>@movie.ReleaseDate.ToShortDateString()</td>
+                <td>@Html.DisplayFor(modelItem => movie.VoteAverage)</td>
+            </tr>
+        }
+    </tbody>
+</table>

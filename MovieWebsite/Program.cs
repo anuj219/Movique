@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using MovieWebsite.Data;
 
 using MovieWebsite.Data;
-using MovieWebsite.Services;
 
 namespace MovieWebsite
 {
@@ -16,8 +15,7 @@ namespace MovieWebsite
             builder.Services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-            // Register HttpClient and our TMDbService for dependency injection
-            builder.Services.AddHttpClient<TMDbService>();
+
 
             // Add services to the container.
             builder.Services.AddRazorPages();
@@ -31,8 +29,8 @@ namespace MovieWebsite
                 try
                 {
                     var context = services.GetRequiredService<ApplicationDbContext>();
-                    var tmdbService = services.GetRequiredService<TMDbService>();
-                    await DbSeeder.SeedDatabaseAsync(context, tmdbService);
+                    // The call is now simpler, with no TMDbService
+                    await DbSeeder.SeedDatabaseAsync(context);
                 }
                 catch (Exception ex)
                 {
